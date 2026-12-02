@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Baku 5D</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
+  body { overflow:hidden; background:#000; font-family:'Segoe UI',Arial,sans-serif; user-select:none; }
+  canvas { display:block; }
+  #hud { position:fixed; top:10px; left:10px; color:#fff; z-index:10; font-size:12px; background:rgba(0,0,0,0.5); padding:8px; border-radius:8px; pointer-events:none; }
+  #hud b { color:#ffb347; }
+  #speed { position:fixed; top:10px; right:10px; color:#fff; z-index:10; font-size:24px; font-weight:900; text-shadow:0 0 10px #ff6a00; }
+  #controls { position:fixed; bottom:0; left:0; width:100%; height:150px; z-index:20; pointer-events:none; }
+  .btn { position:absolute; bottom:20px; background:rgba(255,255,255,0.2); border:2px solid rgba(255,255,255,0.4); color:#fff; font-size:20px; font-weight:bold; border-radius:50%; display:flex; align-items:center; justify-content:center; pointer-events:auto; }
+  .btn:active { background:rgba(255,180,80,0.8); }
+  #b-left { left:20px; width:60px; height:60px; }
+  #b-right { left:100px; width:60px; height:60px; }
+  #b-gas { right:20px; width:80px; height:80px; background:rgba(0,255,0,0.3); }
+  #b-brake { right:120px; width:60px; height:60px; background:rgba(255,0,0,0.3); }
+  #garageBtn { position:fixed; top:50px; right:10px; z-index:10; background:#ffb347; color:#000; padding:8px 12px; border-radius:8px; font-weight:bold; border:none; }
+  #garage { position:fixed; inset:0; z-index:30; display:none; background:rgba(0,8,20,0.95); color:#fff; padding:20px; overflow-y:auto; }
+  #garage.open { display:block; }
+  h1 { color:#ffb347; margin-bottom:15px; text-align:center; }
+  .card { background:rgba(255,255,255,0.1); border:2px solid rgba(255,255,255,0.2); border-radius:10px; padding:15px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; }
+  .card button { background:#ffb347; color:#000; border:none; padding:8px 15px; border-radius:6px; font-weight:bold; }
+  #load { position:fixed; inset:0; z-index:50; background:#000; display:flex; align-items:center; justify-content:center; color:#ffb347; font-size:18px; font-weight:bold; transition:0.5s; }
+</style>
+</head>
+<body>
+<div id="load">Загрузка Baku 5D...</div>
+<div id="hud"><b>Baku 5D</b><br>Тапни ГАЗ</div>
+<div id="speed">0<span> км/ч</span></div>
+<button id="garageBtn" onclick="document.getElementById('garage').classList.add('open')">🏁 Гараж</button>
+<div id="controls">
+  <div class="btn" id="b-left">◀</div>
+  <div class="btn" id="b-right">▶</div>
+  <div class="btn" id="b-brake">STOP</div>
+  <div class="btn" id="b-gas">ГАЗ</div>
+</div>
+<div id="garage">
+  <h1>🏁 Выбери машину</h1>
+  <div id="carList"></div>
+  <button style="margin-top:20px; width:100%; padding:15px; background:#333; color:#fff; border:none; border-radius:10px;" onclick="document.getElementById('garage').classList.remove('open')">Закрыть</button>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+}}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// ═══════════════════════════════════════════
+//  ТВОИ МАШИНЫ (Укажи тут названия файлов)
+// ═══════════════════════════════════════════
+const MY_CARS = [
+  { id: 'bmw', name: 'BMW M5', model: 'bmw.glb', speed: 305, accel: 1.8 },
+  { id: 'mercedes', name: 'Mercedes', model: 'mercedes.glb', speed: 250, accel: 1.5 },
+  { id: 'vaz', name: 'ВАЗ-2107', model: 'vaz2107.glb', speed: 155, accel: 0.8 }
+];
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a1428);
+scene.fog = new THREE.Fog(0x0a1428, 100, 800);
+
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 2000);
+camera.position.set(0, 15, 50);
+
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0x88bbff, 0x332211, 1.0));
+const sun = new THREE.DirectionalLight(0xffeedd, 1.5);
+sun.position.set(100, 200, 100);
+scene.add(sun);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshBasicMaterial({color:0x252a30}));
+ground.rotation.x = -Math.PI/2; scene.add(ground);
+const road = new THREE.Mesh(new THREE.PlaneGeometry(40, 2000), new THREE.MeshBasicMaterial({color:0x111111}));
+road.rotation.x = -Math.PI/2; road.position.y = 0.1; scene.add(road);
+
+const bGeo = new THREE.BoxGeometry(20, 50, 20);
+const bMat = new THREE.MeshBasicMaterial({color:0x3a4a6a});
+for (let i = 0; i < 40; i++) {
+  const b = new THREE.Mesh(bGeo, bMat);
+  b.position.set((Math.random() > 0.5 ? 1 : -1) * (50 + Math.random() * 100), 25, -800 + Math.random() * 1600);
+  scene.add(b);
+}
+
+const loader = new GLTFLoader();
+let playerCar = null;
+let currentCar = MY_CARS[0];
+let speed = 0;
+
+function createBox(color) {
+  const g = new THREE.Group();
+  const b = new THREE.Mesh(new THREE.BoxGeometry(4, 1.5, 8), new THREE.MeshBasicMaterial({color}));
+  b.position.y = 1.5; g.add(b);
+  const c = new THREE.Mesh(new THREE.BoxGeometry(3.5, 1.5, 4), new THREE.MeshBasicMaterial({color:0x111}));
+  c.position.set(0, 3, 0); g.add(c);
+  return g;
+}
+
+function loadCar(spec) {
+  currentCar = spec;
+  document.getElementById('load').textContent = `Загрузка ${spec.name}...`;
+  document.getElementById('load').style.display = 'flex';
+  if (playerCar) scene.remove(playerCar);
+
+  loader.load(spec.model, (gltf) => {
+    playerCar = gltf.scene;
+    const box = new THREE.Box3().setFromObject(playerCar);
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z);
+    playerCar.scale.setScalar(8 / maxDim);
+    playerCar.position.set(0, 0, 100);
+    playerCar.rotation.y = Math.PI;
+    scene.add(playerCar);
+    document.getElementById('load').style.display = 'none';
+  }, undefined, () => {
+    console.log('Модель не найдена:', spec.model);
+    playerCar = createBox(0x1a1a1a);
+    playerCar.position.set(0, 0, 100);
+    playerCar.rotation.y = Math.PI;
+    scene.add(playerCar);
+    document.getElementById('load').style.display = 'none';
+  });
+}
+
+const carList = document.getElementById('carList');
+MY_CARS.forEach(car => {
+  const d = document.createElement('div');
+  d.className = 'card';
+  d.innerHTML = `<div><b>${car.name}</b><br><small>${car.model}</small></div><button>Выбрать</button>`;
+  d.querySelector('button').onclick = () => {
+    loadCar(car);
+    document.getElementById('garage').classList.remove('open');
+  };
+  carList.appendChild(d);
+});
+loadCar(MY_CARS[0]);
+
+let keys = { w:false, s:false, a:false, d:false };
+const bind = (id, k) => {
+  const el = document.getElementById(id);
+  el.addEventListener('touchstart', e => { e.preventDefault(); keys[k] = true; });
+  el.addEventListener('touchend', e => { e.preventDefault(); keys[k] = false; });
+  el.addEventListener('mousedown', () => keys[k] = true);
+  el.addEventListener('mouseup', () => keys[k] = false);
+};
+bind('b-gas', 'w'); bind('b-brake', 's'); bind('b-left', 'a'); bind('b-right', 'd');
+addEventListener('keydown', e => { if(keys[e.key.toLowerCase()] !== undefined) keys[e.key.toLowerCase()] = true; });
+addEventListener('keyup', e => { if(keys[e.key.toLowerCase()] !== undefined) keys[e.key.toLowerCase()] = false; });
+
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.1);
+  if (!playerCar) return;
+
+  const maxSpeed = currentCar.speed / 3.6;
+  const accelForce = currentCar.accel * 30;
+
+  if (keys.w) speed += accelForce * dt;
+  if (keys.s) speed -= accelForce * 2 * dt;
+  speed *= 0.99;
+  speed = Math.max(-maxSpeed/3, Math.min(maxSpeed, speed));
+
+  if (Math.abs(speed) > 0.5) {
+    const turn = 1.5 * dt * Math.min(Math.abs(speed)/10, 1);
+    if (keys.a) playerCar.rotation.y += turn;
+    if (keys.d) playerCar.rotation.y -= turn;
+  }
+  playerCar.position.x += Math.sin(playerCar.rotation.y) * speed * dt;
+  playerCar.position.z += Math.cos(playerCar.rotation.y) * speed * dt;
+
+  const camPos = new THREE.Vector3(
+    playerCar.position.x - Math.sin(playerCar.rotation.y) * 20,
+    10,
+    playerCar.position.z - Math.cos(playerCar.rotation.y) * 20
+  );
+  camera.position.lerp(camPos, 0.1);
+  camera.lookAt(playerCar.position.x, 2, playerCar.position.z);
+
+  document.getElementById('speed').innerHTML = Math.round(Math.abs(speed) * 3.6) + '<span> км/ч</span>';
+  renderer.render(scene, camera);
+}
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+setTimeout(() => document.getElementById('load').style.display = 'none', 1000);
+animate();
+</script>
+</body>
+</html>
